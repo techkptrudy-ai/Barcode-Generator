@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Barcode Pro - Scanner & Generator</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --success: #16a34a;
+            --danger: #dc2626;
+            --bg: #f1f5f9;
+            --white: #ffffff;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: var(--bg);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .card {
+            background: var(--white);
+            width: 100%;
+            max-width: 500px;
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+        }
+
+        h2 { text-align: center; color: #1e293b; margin-top: 0; font-size: 1.5rem; }
+        
+        #reader { 
+            width: 100%; 
+            border-radius: 12px; 
+            overflow: hidden; 
+            margin-bottom: 20px;
+            border: 2px solid #e2e8f0;
+            background: #000;
+        }
+
+        .btn-group { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 12px; 
+            margin-bottom: 20px;
+        }
+
+        .btn {
+            padding: 12px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-camera { background: var(--primary); color: white; }
+        .btn-file { background: #64748b; color: white; }
+        .btn-download { 
+            background: var(--success); 
+            color: white; 
+            margin-top: 20px;
+            width: 100%;
+            display: none; /* Muncul setelah scan berhasil */
+        }
+
+        .btn:hover { opacity: 0.9; transform: translateY(-1px); }
+        .btn:active { transform: translateY(0); }
+
+        #result-container {
+            margin-top: 25px;
+            padding: 20px;
+            border-radius: 12px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            text-align: center;
+            display: none;
+        }
+
+        .barcode-box {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 15px 0;
+            display: inline-block;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+
+        .info-text { font-size: 0.9rem; color: #475569; margin: 5px 0; }
+        
+        input[type="file"] { display: none; }
+
+        /* Panduan Izin Kamera */
+        #camera-guide {
+            display: none;
+            color: var(--danger);
+            font-size: 0.85rem;
+            margin-top: 10px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>Barcode Scanner & Tool</h2>
+    
+    <div id="reader"></div>
+    <div id="camera-guide">⚠️ Akses kamera ditolak. Klik ikon gembok di browser untuk mengizinkan.</div>
+
+    <div class="btn-group">
+        <button class="btn btn-camera" onclick="startCamera()">
+            📷 Aktifkan Kamera
+        </button>
+        
+        <label class="btn btn-file">
+            📁 Unggah Gambar
+            <input type="file" id="file-input" accept="image/*">
+        </label>
+    </div>
+
+    <div id="result-container">
+        <div style="color: var(--success); font-weight: bold; margin-bottom: 5px;">✓ Barcode Berhasil Diproses</div>
+        <div class="info-text">Isi Barcode: <strong id="data-text"></strong></div>
+        
+        <div class="barcode-box">
+            <canvas id="barcode-canvas"></canvas>
+        </div>
+
+        <button id="download-btn" class="btn btn-download" onclick="downloadImage()">
+            💾 Unduh Hasil (.PNG)
+        </button>
+    </div>
+</div>
+
+<script>
+    const html5QrCode = new Html5Qrcode("reader");
+    const resultContainer = document.getElementById('result-container');
+    const downloadBtn = document.getElementById('download-btn');
+    const dataText = document.getElementById('data-text');
+    const cameraGuide = document.getElementById('camera-guide');
+
+    // 1. Fungsi Jalankan Kamera dengan Penanganan Izin Chrome
+    async function startCamera() {
+        cameraGuide.style.display = "none";
+        
+        // Cek Keamanan Protokol
+        if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+            alert("Chrome membatasi akses kamera pada situs non-HTTPS. Silakan gunakan fitur 'Unggah Gambar' atau jalankan di server lokal (localhost).");
+            return;
+        }
+
+        try {
+            await html5QrCode.start(
+                { facingMode: "environment" }, 
+                { fps: 10, qrbox: { width: 250, height: 150 } },
+                (decodedText) => {
+                    processAndGenerate(decodedText);
+                    html5QrCode.stop(); // Stop kamera setelah scan berhasil
+                }
+            );
+        } catch (err) {
+            console.error(err);
+            if (err.name === 'NotAllowedError' || err.message.includes('Permission')) {
+                cameraGuide.style.display = "block";
+                alert("Akses Kamera Ditolak. Harap izinkan melalui pengaturan browser Chrome Anda.");
+            } else {
+                alert("Kamera gagal dimuat: " + err.message);
+            }
+        }
+    }
+
+    // 2. Fungsi Scan dari Gambar (PNG/JPG)
+    document.getElementById('file-input').addEventListener('change', e => {
+        if (e.target.files.length == 0) return;
+        
+        const file = e.target.files[0];
+        html5QrCode.scanFile(file, true)
+            .then(decodedText => {
+                processAndGenerate(decodedText);
+            })
+            .catch(err => {
+                alert("Gagal membaca barcode dari gambar. Pastikan gambar jelas dan tidak buram.");
+            });
+    });
+
+    // 3. Fungsi Menampilkan & Membuat Barcode Baru
+    function processAndGenerate(text) {
+        resultContainer.style.display = "block";
+        downloadBtn.style.display = "flex";
+        dataText.innerText = text;
+
+        // Generate ulang barcode dengan resolusi tinggi
+        JsBarcode("#barcode-canvas", text, {
+            format: "CODE128",
+            lineColor: "#000",
+            width: 2,
+            height: 70,
+            displayValue: true,
+            fontSize: 16,
+            background: "#ffffff",
+            margin: 10
+        });
+
+        // Scroll ke hasil
+        resultContainer.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // 4. Fungsi Unduh File PNG
+    function downloadImage() {
+        const canvas = document.getElementById("barcode-canvas");
+        const link = document.createElement('a');
+        const date = new Date();
+        const timeStr = date.getHours() + "" + date.getMinutes() + "" + date.getSeconds();
+        
+        link.download = `barcode-product-${timeStr}.png`;
+        link.href = canvas.toDataURL("image/png");
+        link.click();
+    }
+</script>
+
+</body>
+</html>
